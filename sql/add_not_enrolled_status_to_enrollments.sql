@@ -1,0 +1,1 @@
+ALTER TABLE `enrollments` MODIFY `status` ENUM('pending_payment','paid','enrolled','cancelled','not_enrolled') NOT NULL DEFAULT 'pending_payment';
