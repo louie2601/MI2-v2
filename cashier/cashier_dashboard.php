@@ -121,6 +121,44 @@ try {
             <?php endif; ?>
 
             <div class="row">
+                <div class="col-md-12 mb-4">
+                    <div class="card shadow-sm">
+                        <div class="card-header">
+                            <h5 class="my-0 fw-normal"><i class="fas fa-bolt"></i> Quick Payment (Cashier Suggestions)</h5>
+                        </div>
+                        <div class="card-body">
+                            <div class="row gy-3">
+                                <div class="col-md-7">
+                                    <label for="cashier-student-search" class="form-label">Search Student (name or enrollment #)</label>
+                                    <input id="cashier-student-search" class="form-control" placeholder="Type a name or enrollment number...">
+                                    <div id="cashier-search-results" class="list-group mt-2" style="display:none; max-height:280px; overflow:auto;"></div>
+                                </div>
+                                <div class="col-md-5">
+                                    <label class="form-label">Suggested Amount / Outstanding</label>
+                                    <div id="cashier-suggestion-box" class="p-3 border rounded bg-light" style="min-height:76px;">
+                                        <div id="cashier-suggested-amount" class="h3">—</div>
+                                        <div id="cashier-outstanding-bills" class="small text-muted"></div>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label">Fee Presets</label>
+                                    <div id="cashier-fee-presets" class="d-flex flex-wrap gap-2"></div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label">Recent Students</label>
+                                    <div id="cashier-recent-students" class="d-flex flex-wrap gap-2"></div>
+                                </div>
+
+                                <div class="col-md-12 text-end">
+                                    <button id="cashier-pay-full" class="btn btn-success me-2" disabled>Pay Full Outstanding</button>
+                                    <button id="cashier-create-payment" class="btn btn-primary" disabled>Create Payment</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
                 <div class="col-md-4 mb-4">
                     <div class="card text-white bg-success h-100">
                         <div class="card-header">Financial Summary</div>
@@ -211,6 +249,193 @@ try {
 <script>
 // Yearly Revenue Chart
 const yearlyRevenueData = <?= json_encode($yearly_revenue) ?>;
+// Cashier suggestions logic
+( () => {
+    const searchInput = document.getElementById('cashier-student-search');
+    const resultsBox = document.getElementById('cashier-search-results');
+    const suggestedAmountEl = document.getElementById('cashier-suggested-amount');
+    const outstandingBillsEl = document.getElementById('cashier-outstanding-bills');
+    const payFullBtn = document.getElementById('cashier-pay-full');
+    const createBtn = document.getElementById('cashier-create-payment');
+    const feePresetsEl = document.getElementById('cashier-fee-presets');
+    const recentEl = document.getElementById('cashier-recent-students');
+
+    let selectedStudent = null;
+    let outstanding = 0;
+
+    function formatPHP(amount) {
+        return '₱' + Number(amount).toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2});
+    }
+
+    // Debounce helper
+    function debounce(fn, wait) {
+        let t;
+        return function(...args) {
+            clearTimeout(t);
+            t = setTimeout(() => fn.apply(this, args), wait);
+        };
+    }
+
+    async function searchStudents(q) {
+        if (!q) return [];
+        try {
+            const res = await fetch('/MI2/PHP/search_students.php?q=' + encodeURIComponent(q));
+            const json = await res.json();
+            return json.data || [];
+        } catch (e) { return []; }
+    }
+
+    async function loadFeePresets() {
+        try {
+            const res = await fetch('/MI2/PHP/fee_presets.php');
+            const json = await res.json();
+            if (json.success) return json.data || [];
+        } catch (e) {}
+        return [];
+    }
+
+    async function loadRecentStudents() {
+        try {
+            const res = await fetch('/MI2/PHP/recent_students.php?limit=8');
+            const json = await res.json();
+            if (json.success) return json.data || [];
+        } catch (e) {}
+        return [];
+    }
+
+    async function fetchOutstanding(enrollmentId) {
+        try {
+            const res = await fetch('/MI2/PHP/get_outstanding.php?enrollment_id=' + encodeURIComponent(enrollmentId));
+            const json = await res.json();
+            return json;
+        } catch (e) { return null; }
+    }
+
+    function renderResults(results) {
+        resultsBox.innerHTML = '';
+        if (!results || results.length === 0) { resultsBox.style.display = 'none'; return; }
+        resultsBox.style.display = '';
+        results.forEach(r => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'list-group-item list-group-item-action';
+            btn.textContent = `${r.label} (${r.enrollment_number || 'no#'}) — ${r.grade_level || '—'}`;
+            btn.dataset.enrollmentId = r.id;
+            btn.addEventListener('click', async () => {
+                selectedStudent = r;
+                searchInput.value = btn.textContent;
+                resultsBox.style.display = 'none';
+
+                const out = await fetchOutstanding(r.id);
+                if (out && out.success) {
+                    outstanding = parseFloat(out.outstanding || 0);
+                    suggestedAmountEl.textContent = outstanding > 0 ? formatPHP(outstanding) : 'No outstanding balance';
+                    outstandingBillsEl.innerHTML = out.bills && out.bills.length ? out.bills.map(b => `<div>${b.bill_type} — ${formatPHP(b.amount)} (${b.status})</div>`).join('') : '<em>No unpaid bills</em>';
+                    payFullBtn.disabled = outstanding <= 0;
+                    createBtn.disabled = false;
+                } else {
+                    suggestedAmountEl.textContent = '—';
+                    outstandingBillsEl.innerHTML = '';
+                    createBtn.disabled = false;
+                }
+            });
+            resultsBox.appendChild(btn);
+        });
+    }
+
+    const onSearch = debounce(async function(e){
+        const q = e.target.value.trim();
+        if (!q) { resultsBox.style.display = 'none'; return; }
+        const results = await searchStudents(q);
+        renderResults(results);
+    }, 250);
+
+    searchInput.addEventListener('input', onSearch);
+
+    // Load presets and recent
+    (async () => {
+        const presets = await loadFeePresets();
+        feePresetsEl.innerHTML = presets.slice(0,8).map(p => `<button type="button" class="btn btn-sm btn-outline-primary preset-btn" data-amount="${p.amount}" data-name="${p.fee_name}" data-fee-id="${p.fee_id}">${p.fee_name} — ₱${Number(p.amount).toFixed(2)}</button>`).join('');
+        feePresetsEl.querySelectorAll('.preset-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (!selectedStudent) { alert('Please select a student first'); return; }
+                const amount = btn.dataset.amount;
+                const feeId = btn.dataset.feeId;
+                if (confirm(`Create and record payment for ${selectedStudent.label} (${selectedStudent.enrollment_number}) for ₱${Number(amount).toFixed(2)}?`)) {
+                    createPayment(selectedStudent.id, amount, btn.dataset.name, `Preset: ${btn.dataset.name}`, 'walk_in', false, feeId);
+                }
+            });
+        });
+
+        const recent = await loadRecentStudents();
+        recentEl.innerHTML = recent.slice(0,8).map(r => `<button type="button" class="btn btn-sm btn-outline-secondary recent-btn" data-id="${r.id}">${r.label} (${r.enrollment_number || ''})</button>`).join('');
+        recentEl.querySelectorAll('.recent-btn').forEach(btn=> btn.addEventListener('click', async () => {
+            const rid = btn.dataset.id;
+            // fetch details for rid
+            const rsearch = await fetch('/MI2/PHP/search_students.php?q=' + encodeURIComponent(rid));
+            const json = await rsearch.json();
+            if (json.data && json.data.length) {
+                const found = json.data[0];
+                selectedStudent = found;
+                searchInput.value = found.label + ' (' + (found.enrollment_number || '') + ')';
+                const out = await fetchOutstanding(found.id);
+                if (out && out.success) {
+                    outstanding = parseFloat(out.outstanding || 0);
+                    suggestedAmountEl.textContent = outstanding > 0 ? formatPHP(outstanding) : 'No outstanding balance';
+                    outstandingBillsEl.innerHTML = out.bills && out.bills.length ? out.bills.map(b => `<div>${b.bill_type} — ${formatPHP(b.amount)} (${b.status})</div>`).join('') : '<em>No unpaid bills</em>';
+                    payFullBtn.disabled = outstanding <= 0;
+                    createBtn.disabled = false;
+                }
+            }
+        }));
+    })();
+
+    async function createPayment(enrollmentId, amount, billType = 'misc', description = '', paymentMethod = 'walk_in', applyToExisting = true, feePresetId = null) {
+        try {
+            const body = new URLSearchParams();
+            body.append('enrollment_id', enrollmentId);
+            body.append('amount', amount);
+            body.append('bill_type', billType);
+            body.append('description', description);
+            body.append('payment_method', paymentMethod);
+            body.append('apply_to_existing', applyToExisting ? '1' : '0');
+            if (feePresetId) body.append('fee_preset_id', feePresetId);
+
+            const res = await fetch('/MI2/PHP/create_cashier_payment.php', { method: 'POST', body });
+            const json = await res.json();
+            if (json.success) {
+                alert('Payment recorded. Bill ID: ' + json.bill_id);
+                window.location.reload();
+            } else {
+                alert('Could not record payment: ' + (json.error || 'unknown'));
+            }
+        } catch (e) {
+            alert('Error recording payment');
+        }
+    }
+
+    payFullBtn.addEventListener('click', function(){
+        if (!selectedStudent) return alert('Select student first');
+        if (outstanding <= 0) return alert('No outstanding amount to pay');
+        if (!confirm(`Record payment of ${formatPHP(outstanding)} (full outstanding) for ${selectedStudent.label}?`)) return;
+        createPayment(selectedStudent.id, outstanding, 'full_balance', 'Full outstanding balance (cashier)', 'walk_in', true);
+    });
+
+    createBtn.addEventListener('click', function(){
+        if (!selectedStudent) return alert('Select student first');
+        // Ask for amount to create
+        const defaultAmount = outstanding > 0 ? outstanding : '';
+        const input = prompt('Enter payment amount in pesos (e.g., 1200.00):', defaultAmount);
+        if (!input) return;
+        const value = parseFloat(input.replace(/,/g,''));
+        if (isNaN(value) || value <= 0) return alert('Invalid amount');
+        const useApply = value === outstanding && outstanding > 0;
+        if (!confirm(`Record payment of ${formatPHP(value)} for ${selectedStudent.label}?`)) return;
+        createPayment(selectedStudent.id, value, 'misc', 'Cashier quick payment', 'walk_in', useApply);
+    });
+
+})();
+</script>
 
 const years = yearlyRevenueData.map(item => item.year);
 const revenues = yearlyRevenueData.map(item => parseFloat(item.total_revenue));

@@ -73,6 +73,10 @@ try {
 				<h3>Welcome to the Admission Area</h3>
 				<p>As an admission officer, you can review and manage student applications.</p>
 				<a href="/MI2/admission/manage_applications.php" class="btn btn-primary">Manage Applications</a>
+				<div class="mt-3">
+				  <input id="admission-search" class="form-control" placeholder="Quick search applicants by name or id..." style="max-width:480px; display:inline-block;">
+				  <div id="admission-search-results" class="list-group mt-2" style="max-height:200px; overflow:auto; display:none; width:480px;"></div>
+				</div>
 			</div>
 			
 			<div class="row mb-4">
@@ -124,5 +128,46 @@ try {
 </main>
 
 <?php include __DIR__ . '/../includes/footer.php'; ?>
+
+<script>
+// Admission quick search/typeahead
+(function(){
+	const input = document.getElementById('admission-search');
+	const results = document.getElementById('admission-search-results');
+	if (!input) return;
+	let t;
+	input.addEventListener('input', function(){
+		const q = input.value.trim();
+		clearTimeout(t);
+		if (!q) { results.style.display = 'none'; return; }
+		t = setTimeout(async ()=>{
+			try {
+				const res = await fetch('/MI2/PHP/search_applicants.php?q=' + encodeURIComponent(q));
+				const json = await res.json();
+				if (json.success && json.data.length) {
+					results.innerHTML = json.data.map(r => `<a class="list-group-item list-group-item-action" href="/MI2/admission/manage_applications.php?highlight=${r.id}">${r.label} — ${r.application_type || ''} <small class='text-muted'>${r.created_at || ''}</small></a>`).join('');
+					results.style.display = '';
+				} else { results.style.display = 'none'; }
+			} catch (e) { results.style.display = 'none'; }
+		}, 200);
+	});
+	document.addEventListener('click', (e)=>{ if (!e.target.closest('#admission-search-results') && !e.target.closest('#admission-search')) results.style.display='none' });
+
+	// Load recent applicants (small quick list under quick actions if present)
+	(async ()=>{
+		try {
+			const res = await fetch('/MI2/PHP/recent_applicants.php?limit=6');
+			const json = await res.json();
+			if (json.success && json.data.length) {
+				const container = document.createElement('div');
+				container.className = 'mt-3';
+				container.innerHTML = '<strong>Recent applicants:</strong> ' + json.data.map(r => `<button class="btn btn-sm btn-outline-secondary ms-1" onclick="location='/MI2/admission/manage_applications.php?highlight=${r.id}'">${r.label}</button>`).join('');
+				const quickActions = document.querySelector('.card .card-body .d-grid');
+				if (quickActions) quickActions.appendChild(container);
+			}
+		} catch (e) {}
+	})();
+})();
+</script>
 </body>
 </html>

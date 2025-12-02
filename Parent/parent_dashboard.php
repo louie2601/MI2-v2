@@ -95,20 +95,22 @@ try {
     
     // Fetch parent's enrollments with payment info
     $stmt = $pdo->prepare("
-        SELECT 
+		SELECT 
             e.id,
             e.enrollment_number,
             e.first_name,
             e.last_name,
             e.grade_level,
-            e.status,
+			e.status,
+			ep.school_year AS school_year,
             e.created_at,
             b.bill_id,
             b.amount,
             b.status as payment_status,
             b.receipt_path
         FROM enrollments e
-        LEFT JOIN bills b ON e.id = b.enrollment_id
+		LEFT JOIN bills b ON e.id = b.enrollment_id
+		LEFT JOIN enrollment_periods ep ON e.created_at >= ep.start_date AND e.created_at <= ep.end_date
         WHERE e.user_id = :parent_id
         ORDER BY e.created_at DESC
     ");
@@ -118,6 +120,30 @@ try {
 } catch (PDOException $e) {
     // Handle error silently
 }
+
+// Auto-redirect parent: if there is a verified application with NO corresponding
+// enrollment yet and enrollment is currently active, forward the parent to the
+// parent enrollment form for that application so they can proceed to enroll.
+if ($enrollmentActive && !empty($verifiedApplications)) {
+	foreach ($verifiedApplications as $vapp) {
+		try {
+			$check = $pdo->prepare('SELECT id FROM enrollments WHERE app_id = ? LIMIT 1');
+			$check->execute([$vapp['id']]);
+			$has = $check->fetch(PDO::FETCH_ASSOC);
+			if (!$has) {
+				header('Location: /MI2/Parent/parent_enrollment.php?app_id=' . urlencode($vapp['id']));
+				exit;
+			}
+		} catch (PDOException $e) {
+			// continue silently if DB check fails
+		}
+	}
+}
+
+// Determine counts for parent's enrollments — used to conditionally hide UI steps
+$totalChildren = count($parentEnrollments);
+$enrolledCount = count(array_filter($parentEnrollments, function ($e) { return isset($e['status']) && $e['status'] === 'enrolled'; }));
+$hideEnrollmentFlow = ($totalChildren > 0 && $enrolledCount === $totalChildren);
 ?>
 <!doctype html>
 <html lang="en">
@@ -152,10 +178,14 @@ try {
 			<?php endif; ?>
 			
 			<!-- Enrollment Flow Indicator -->
+			<?php if (!$hideEnrollmentFlow): ?>
 			<div class="card mb-4">
 				<div class="card-header bg-info text-white">
 					<h5 class="my-0"><i class="fas fa-project-diagram"></i> Enrollment Process Flow</h5>
-				</div>
+						</div>
+						<?php else: ?>
+							<div class="alert alert-success mb-4"><strong>All children enrolled.</strong> Enrollment steps are hidden because all of your enrolled children are already marked 'Officially Enrolled'.</div>
+						<?php endif; ?>
 				<div class="card-body">
 					<div class="row text-center mb-3">
 						<div class="col-md-4 mb-3">
@@ -200,6 +230,7 @@ try {
 			
 			<div class="row">
 				<div class="col-md-12">
+					<?php if (!$hideEnrollmentFlow): ?>
 					<div class="card mb-4 shadow-sm">
 						<div class="card-header">
 							<h5 class="my-0 fw-normal">Pending Applications</h5>
@@ -241,6 +272,68 @@ try {
 															}
 														?>
 														<span class="<?= $statusClass ?>"><?= htmlspecialchars($statusText) ?></span>
+														<?php if (!empty($enrollment['school_year'])): ?>
+															<div class="small text-muted mt-1">School Year: <?= htmlspecialchars($enrollment['school_year']) ?></div>
+														<?php endif; ?>
+
+														<?php if ($status === 'enrolled'): ?>
+															<?php
+															// Only show requirement announcements for New Students
+															$showRequirements = false;
+															try {
+																$appTypeStmt = $pdo->prepare('SELECT ad.application_type FROM application_details ad WHERE ad.application_id = :app_id LIMIT 1');
+																$appTypeStmt->execute(['app_id' => $enrollment['app_id'] ?? 0]);
+																$appTypeRow = $appTypeStmt->fetch(PDO::FETCH_ASSOC);
+																$appType = $appTypeRow['application_type'] ?? null;
+																if ($appType && strtolower(trim($appType)) === 'new student') {
+																	$showRequirements = true;
+																}
+															} catch (PDOException $e) {
+																$showRequirements = false;
+															}
+															?>
+
+															<?php if ($showRequirements):
+																// Fetch active requirement sets for this enrollment's school year / grade level
+																try {
+																																		$reqStmt = $pdo->prepare("SELECT r.id, r.title, ri.item_text
+																		FROM requirements r
+																		LEFT JOIN requirement_items ri ON ri.requirement_id = r.id
+																																				WHERE r.is_active = 1
+																																					AND (r.application_type = 'New Student' OR r.application_type = 'Both')
+																		  AND (r.school_year IS NULL OR r.school_year = :sy)
+																		  AND (r.grade_level IS NULL OR r.grade_level = :grade)
+																		ORDER BY r.id, ri.id");
+																	$reqStmt->execute(['sy' => $enrollment['school_year'] ?? '', 'grade' => $enrollment['grade_level'] ?? '']);
+																	$reqRows = $reqStmt->fetchAll(PDO::FETCH_ASSOC);
+																} catch (PDOException $e) {
+																	$reqRows = [];
+																}
+
+																// Group items by requirement set id
+																$grouped = [];
+																foreach ($reqRows as $rr) {
+																	$id = $rr['id'];
+																	if (!isset($grouped[$id])) $grouped[$id] = ['title' => $rr['title'], 'items' => []];
+																	if (!empty($rr['item_text'])) $grouped[$id]['items'][] = $rr['item_text'];
+																}
+															?>
+															<?php if (!empty($grouped)): ?>
+																<div class="mt-2">
+																	<strong class="small">Requirements:</strong>
+																	<?php foreach ($grouped as $set): ?>
+																		<div class="small text-muted mt-1">&bull; <?= htmlspecialchars($set['title']) ?>: <?= htmlspecialchars(implode(', ', $set['items'])) ?></div>
+																	<?php endforeach; ?>
+																</div>
+																<div class="small text-muted mt-2">Please submit original/physical documents to the Registrar office; do not upload or send photos.</div>
+															<?php else: ?>
+																<div class="small text-muted mt-1">No active requirement announcements for this school year / grade.</div>
+															<?php endif; ?>
+															<?php else: ?>
+																<div class="small text-muted mt-1">Requirements only apply to New Students — this child is marked '<?php echo htmlspecialchars($appType ?? 'Unknown'); ?>'.</div>
+															<?php endif; ?>
+														<?php endif; ?>
+														<!-- removed misplaced requirement display (was causing parse error) -->
 													</td>
 													<td><?= htmlspecialchars(date('M j, Y', strtotime($application['created_at']))) ?></td>
 													<td>
@@ -254,11 +347,13 @@ try {
 							<?php endif; ?>
 						</div>
 					</div>
+				<?php endif; ?>
 				</div>
 			</div>
 			
 			<div class="row">
 				<div class="col-md-12">
+					<?php if (!$hideEnrollmentFlow): ?>
 					<div class="card mb-4 shadow-sm">
 						<div class="card-header">
 							<h5 class="my-0 fw-normal">Approved Applications - Awaiting Verification</h5>
@@ -304,6 +399,7 @@ try {
 								</div>
 							<?php endif; ?>
 						</div>
+						<?php endif; ?>
 					</div>
 				</div>
 			</div>

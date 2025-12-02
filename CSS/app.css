@@ -61,6 +61,19 @@ h1, h2, h3, h4, h5 {
   padding: 10px 0;
 }
 
+/* Group brand + main nav on the left side for landing pages */
+.site-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.site-header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .site-header-brand {
   display: flex;
   align-items: center;
@@ -105,6 +118,7 @@ h1, h2, h3, h4, h5 {
   gap: 18px;
   margin: 0;
   padding: 0;
+  align-items: center;
 }
 
 .site-header-nav a {
@@ -414,12 +428,16 @@ h1, h2, h3, h4, h5 {
 }
 
 /* Adjust for when sidebar is expanded */
+/* Also support body class toggles so multiple slide triggers work consistently */
 .sidebar.expanded ~ .col-md-9.ms-sm-auto.col-lg-10,
 .sidebar.expanded ~ * .col-md-9.ms-sm-auto.col-lg-10,
 .sidebar.expanded ~ * .mi-dashboard-content,
 .sidebar:hover ~ .col-md-9.ms-sm-auto.col-lg-10,
 .sidebar:hover ~ * .col-md-9.ms-sm-auto.col-lg-10,
-.sidebar:hover ~ * .mi-dashboard-content {
+.sidebar:hover ~ * .mi-dashboard-content,
+body.sidebar-expanded .col-md-9.ms-sm-auto.col-lg-10,
+body.sidebar-expanded .mi-dashboard-content,
+body.sidebar-expanded .mi-dashboard-main {
   margin-left: 250px !important;
   width: calc(100% - 250px) !important;
   max-width: calc(100% - 250px) !important;
@@ -811,7 +829,10 @@ h1, h2, h3, h4, h5 {
   
   .sidebar:hover ~ .col-md-9.ms-sm-auto.col-lg-10,
   .sidebar:hover ~ * .col-md-9.ms-sm-auto.col-lg-10,
-  .sidebar:hover ~ * .mi-dashboard-content {
+  .sidebar:hover ~ * .mi-dashboard-content,
+  body.sidebar-expanded .col-md-9.ms-sm-auto.col-lg-10,
+  body.sidebar-expanded .mi-dashboard-content,
+  body.sidebar-expanded .mi-dashboard-main {
     margin-left: 200px !important;
     width: calc(100% - 200px) !important;
     max-width: calc(100% - 200px) !important;
@@ -844,6 +865,9 @@ h1, h2, h3, h4, h5 {
   .sidebar:hover ~ .col-md-9.ms-sm-auto.col-lg-10,
   .sidebar:hover ~ * .col-md-9.ms-sm-auto.col-lg-10,
   .sidebar:hover ~ * .mi-dashboard-content {
+    body.sidebar-expanded .col-md-9.ms-sm-auto.col-lg-10,
+    body.sidebar-expanded .mi-dashboard-content,
+    body.sidebar-expanded .mi-dashboard-main,
     margin-left: 180px !important;
     width: calc(100% - 180px) !important;
     max-width: calc(100% - 180px) !important;
@@ -903,6 +927,9 @@ h1, h2, h3, h4, h5 {
   .sidebar:hover ~ .col-md-9.ms-sm-auto.col-lg-10,
   .sidebar:hover ~ * .col-md-9.ms-sm-auto.col-lg-10,
   .sidebar:hover ~ * .mi-dashboard-content {
+    body.sidebar-expanded .col-md-9.ms-sm-auto.col-lg-10,
+    body.sidebar-expanded .mi-dashboard-content,
+    body.sidebar-expanded .mi-dashboard-main,
     margin-left: 160px !important;
     width: calc(100% - 160px) !important;
     max-width: calc(100% - 160px) !important;

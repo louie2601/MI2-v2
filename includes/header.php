@@ -23,25 +23,28 @@ $isDashboard = (bool) preg_match('#/(student|Parent|cashier|registrar|admission|
   <header class="site-header">
     <div class="container">
       <div class="site-header-inner">
-        <a href="/MI2/index.php" class="site-header-brand">
+        <div class="site-header-left d-flex align-items-center">
+          <a href="/MI2/index.php" class="site-header-brand">
           <img src="/MI2/image/logo.png" alt="Mindanao Institute Logo" class="site-header-logo">
           <div class="site-header-brand-text">
             <span class="site-header-name">Mindanao Institute</span>
             <span class="site-header-tagline">Enrollment and Payment Management System</span>
           </div>
-        </a>
+          </a>
+        </div>
 
-        <ul class="site-header-nav">
-          <li><a href="/MI2/index.php">Home</a></li>
-          <li><a href="/MI2/registration.php">Register</a></li>
-        </ul>
+        <div class="site-header-right d-flex align-items-center">
+          <ul class="site-header-nav me-3">
+            <li><a href="/MI2/index.php">Home</a></li>
+            <li><a href="/MI2/registration.php">Register</a></li>
+          </ul>
 
-        <?php if (isset($_SESSION['username'])): ?>
-          <div class="site-header-user">
-            
-            
-          </div>
-        <?php endif; ?>
+          <?php if (isset($_SESSION['username'])): ?>
+            <div class="site-header-user">
+              <!-- user info area retained for logged in users -->
+            </div>
+          <?php endif; ?>
+        </div>
       </div>
     </div>
   </header>

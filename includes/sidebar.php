@@ -113,6 +113,10 @@ $userId = isset($_SESSION['user_id']) ? htmlspecialchars($_SESSION['user_id']) :
         <i class="fas fa-tachometer-alt"></i>
         <span>Admin Dashboard</span>
       </a>
+      <a href="/MI2/admin/analytics.php" class="sidebar-link">
+        <i class="fas fa-chart-pie"></i>
+        <span>Analytics</span>
+      </a>
       <div class="sidebar-section-title">System Management</div>
       <a href="/MI2/admin/manage_enrollment_periods.php" class="sidebar-link">
         <i class="fas fa-calendar-alt"></i>

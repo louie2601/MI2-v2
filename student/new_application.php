@@ -7,6 +7,7 @@ $userId = $_SESSION['user_id'] ?? null;
 $message = '';
 $enrollmentActive = false;
 $enrollmentPeriod = null;
+$duplicateMatches = [];
 
 // Check if enrollment is currently active
 try {
@@ -163,9 +164,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $enrollmentActive) {
         if (empty($last_grade_level_completed)) $errors[] = 'Last grade level completed is required for new students.';
         if (empty($year_completed)) $errors[] = 'Year completed is required for new students.';
 
-        if (!empty($errors)) {
+            if (!empty($errors)) {
             $message = implode('<br>', $errors);
         } else {
+              // check for duplicates unless override provided
+              $duplicateWarning = false;
+              $duplicateMatches = [];
+              if (!isset($_POST['override_duplicate']) || $_POST['override_duplicate'] !== '1') {
+                try {
+                  $dupStmt = $pdo->prepare("SELECT id, first_name, last_name, birthdate, contact, status FROM applications WHERE (LOWER(first_name) = LOWER(:first) AND LOWER(last_name) = LOWER(:last) AND birthdate = :birthdate) OR contact LIKE :contact ORDER BY created_at DESC LIMIT 10");
+                  $dupStmt->execute(['first' => $first_name, 'last' => $last_name, 'birthdate' => $date_of_birth, 'contact' => '%' . $mobile_number . '%']);
+                  $duplicateMatches = $dupStmt->fetchAll(PDO::FETCH_ASSOC);
+                  if (!empty($duplicateMatches)) {
+                    $duplicateWarning = true;
+                    $message = '<div class="alert alert-warning"><strong>Possible duplicate application(s) detected.</strong><br/>Please review the matches below before continuing. If you are sure this is a different applicant, check the box below and submit again to continue.</div>';
+                  }
+                } catch (PDOException $e) {
+                  // ignore duplicate check failure
+                  error_log('Duplicate check failed: ' . $e->getMessage());
+                }
+              }
+
+              if (!empty($duplicateWarning)) {
+                // do not continue to insert; leave form values intact and show check option
+              } else {
             try {
                 // Create the application first
                 $stmt = $pdo->prepare('INSERT INTO applications (user_id, first_name, last_name, birthdate, contact, status) VALUES (:user_id, :first_name, :last_name, :birthdate, :contact, :status)');
@@ -249,6 +271,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $enrollmentActive) {
                 error_log("Database error submitting application: " . $e->getMessage());
                 $message = 'Database error: Could not submit application. Please try again later.';
             }
+                }
         }
     }
 }
@@ -526,6 +549,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $enrollmentActive) {
             <div class="col-12 d-flex gap-2">
               <button class="btn btn-accent" type="submit">Submit Application</button>
               <button class="btn btn-outline-secondary" type="submit" name="save_draft" value="1">Save Draft</button>
+            </div>
+            <?php if (!empty($duplicateMatches)): ?>
+              <div class="mt-3 alert alert-warning">
+                <strong>Found <?= count($duplicateMatches) ?> similar application(s):</strong>
+                <ul class="mt-2">
+                  <?php foreach ($duplicateMatches as $d): ?>
+                    <li>#<?= htmlspecialchars($d['id']) ?> — <?= htmlspecialchars($d['first_name'] . ' ' . $d['last_name']) ?> — <?= htmlspecialchars($d['birthdate'] ?? 'No DOB') ?> — <?= htmlspecialchars($d['contact'] ?? 'No contact') ?> (status: <?= htmlspecialchars($d['status'] ?? 'N/A') ?>)</li>
+                  <?php endforeach; ?>
+                </ul>
+                <div class="form-check mt-2">
+                  <input class="form-check-input" type="checkbox" name="override_duplicate" id="override_duplicate" value="1">
+                  <label class="form-check-label" for="override_duplicate">I have reviewed this and still want to submit a new application.</label>
+                </div>
+              </div>
+            <?php endif; ?>
             </div>
             <?php if (!empty($draft['saved_at'])): ?>
               <div class="mt-2 small-muted">Draft last saved: <?= htmlspecialchars($draft['saved_at']) ?></div>

@@ -116,9 +116,10 @@ foreach ($all_transactions as $transaction) {
                                     <option value="paid" <?= $filter_status === 'paid' ? 'selected' : '' ?>>Paid</option>
                                 </select>
                             </div>
-                            <div class="col-md-3">
+                                <div class="col-md-3 position-relative">
                                 <label for="search" class="form-label">Search</label>
                                 <input type="text" class="form-control" id="search" name="search" placeholder="Bill ID, Name, or Enrollment #" value="<?= htmlspecialchars($search_query) ?>">
+                                <div id="search-autocomplete" class="list-group position-absolute" style="z-index:9999; width:calc(100% - 2rem); display:none;"></div>
                             </div>
                             <div class="col-md-2">
                                 <label for="date_from" class="form-label">Date From</label>
@@ -275,3 +276,33 @@ foreach ($all_transactions as $transaction) {
 </style>
 
 <?php include __DIR__ . '/../includes/footer.php'; ?>
+<script>
+// Autocomplete for transaction records search
+(function(){
+    const input = document.getElementById('search');
+    const ac = document.getElementById('search-autocomplete');
+    let timeout;
+    input.addEventListener('input', function(){
+        const q = input.value.trim();
+        if (!q) { ac.style.display = 'none'; return; }
+        clearTimeout(timeout);
+        timeout = setTimeout(async ()=>{
+            try {
+                const res = await fetch('/MI2/PHP/search_students.php?q=' + encodeURIComponent(q));
+                const json = await res.json();
+                if (json.data && json.data.length) {
+                    ac.innerHTML = json.data.map(r => `<button type="button" class="list-group-item list-group-item-action" data-val="${r.enrollment_number || ''}">${r.label} (${r.enrollment_number || ''})</button>`).join('');
+                    ac.style.display = '';
+                    ac.querySelectorAll('button').forEach(b => b.addEventListener('click', ()=>{
+                        input.value = b.getAttribute('data-val') || b.textContent;
+                        ac.style.display = 'none';
+                    }));
+                } else {
+                    ac.style.display = 'none';
+                }
+            } catch(e) { ac.style.display = 'none'; }
+        }, 250);
+    });
+    document.addEventListener('click', (ev)=>{ if (!ev.target.closest('#search-autocomplete') && !ev.target.closest('#search')) ac.style.display='none'; });
+})();
+</script>

@@ -82,6 +82,7 @@ try {
                                             </td>
                                             <td>
                                                 <button class="btn btn-sm btn-info edit-period-btn" data-period='<?= json_encode($period) ?>'>Edit</button>
+                                                <a class="btn btn-sm btn-warning" href="preview_returning_students.php?period_id=<?= $period['id'] ?>">Preview</a>
                                                 <?php if (!$period['is_active']): ?>
                                                     <form action="../PHP/process_enrollment_period.php" method="POST" style="display:inline-block;" onsubmit="return confirm('Are you sure you want to activate this enrollment period?');">
                                                         <input type="hidden" name="action" value="toggle_active">
@@ -149,8 +150,9 @@ try {
                                 </div>
                             </div>
                             
-                            <div class="col-md-12">
+                                <div class="col-md-12 d-flex gap-2">
                                 <button type="submit" class="btn btn-primary" id="period-form-submit-btn">Add Period</button>
+                                <button type="button" class="btn btn-outline-secondary" id="preview-period-btn">Preview (current dates)</button>
                                 <button type="button" class="btn btn-secondary" id="cancel-edit-btn" style="display:none;">Cancel Edit</button>
                             </div>
                         </div>
@@ -206,6 +208,23 @@ document.addEventListener('DOMContentLoaded', function() {
 
         periodForm.reset(); // Resets form validation state as well
     });
+
+    // Preview action: create URL with start/end and open preview page
+    const previewBtn = document.getElementById('preview-period-btn');
+    if (previewBtn) {
+        previewBtn.addEventListener('click', function() {
+            const start = startDateInput.value;
+            const end = endDateInput.value;
+            if (!start || !end) {
+                alert('Please fill Start Date and End Date before previewing.');
+                return;
+            }
+            const url = new URL(window.location.origin + '/MI2/admin/preview_returning_students.php');
+            url.searchParams.set('start_date', start);
+            url.searchParams.set('end_date', end);
+            window.location.href = url.toString();
+        });
+    }
 
     // Bootstrap form validation
     (function () {

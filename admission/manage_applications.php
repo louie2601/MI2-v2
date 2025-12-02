@@ -96,6 +96,50 @@ try {
     $message = 'Database error: Could not fetch applications.';
 }
 
+// Fetch distinct school years for filtering (from enrollment_periods)
+$schoolYears = [];
+try {
+  $stmt = $pdo->query("SELECT school_year FROM enrollment_periods ORDER BY start_date DESC");
+  $schoolYears = $stmt->fetchAll(PDO::FETCH_COLUMN);
+} catch (PDOException $e) {
+  // ignore
+}
+
+// Handle school year filter for verified applicants
+$selectedSchoolYear = trim($_GET['school_year'] ?? 'all');
+
+// Query verified applicants grouped list
+$verifiedApplicants = [];
+try {
+  $sql = "SELECT a.*, ad.last_grade_level_completed, ep.school_year
+      FROM applications a
+      LEFT JOIN application_details ad ON ad.application_id = a.id
+      LEFT JOIN enrollment_periods ep ON a.created_at >= ep.start_date AND a.created_at <= ep.end_date
+      WHERE a.status = 'verified'";
+  if ($selectedSchoolYear && $selectedSchoolYear !== 'all') {
+    $sql .= " AND ep.school_year = :school_year";
+  }
+  $sql .= " ORDER BY ep.school_year DESC, ad.last_grade_level_completed DESC, a.created_at DESC";
+
+  $stmt = $pdo->prepare($sql);
+  if ($selectedSchoolYear && $selectedSchoolYear !== 'all') {
+    $stmt->bindParam(':school_year', $selectedSchoolYear, PDO::PARAM_STR);
+  }
+  $stmt->execute();
+  $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+  // Group by school_year then by last_grade_level_completed
+  foreach ($rows as $r) {
+    $sy = $r['school_year'] ?? 'Unassigned';
+    $grade = $r['last_grade_level_completed'] ?? 'Unknown';
+    if (!isset($verifiedApplicants[$sy])) $verifiedApplicants[$sy] = [];
+    if (!isset($verifiedApplicants[$sy][$grade])) $verifiedApplicants[$sy][$grade] = [];
+    $verifiedApplicants[$sy][$grade][] = $r;
+  }
+} catch (PDOException $e) {
+  // ignore
+}
+
 ?>
 
 <main class="container-fluid">
@@ -108,6 +152,93 @@ try {
       <?php if ($message): ?>
         <?= $message ?>
       <?php endif; ?>
+
+      <!-- Quick applicant search (suggestions) -->
+      <div class="card mb-4">
+        <div class="card-header">
+          <h5 class="my-0 fw-normal">Quick Applicant Search</h5>
+        </div>
+        <div class="card-body">
+          <div class="row">
+            <div class="col-md-8">
+              <input id="applicant-search" class="form-control" placeholder="Search applicants by name or application id...">
+              <div id="applicant-search-results" class="list-group mt-2" style="display:none; max-height:220px; overflow:auto;"></div>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Recent Applicants</label>
+              <div id="admission-recent-applicants" class="d-flex flex-wrap gap-2" style="min-height:42px;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Verified Applicants grouped by School Year and Year Level -->
+      <div class="card mb-4">
+        <div class="card-header">
+          <h5 class="my-0 fw-normal">Verified Applicants — Grouped by School Year &amp; Year Level</h5>
+        </div>
+        <div class="card-body">
+          <form method="get" class="mb-3 d-flex">
+            <label for="schoolYear" class="me-2 align-self-center">Filter by School Year:</label>
+            <select id="schoolYear" name="school_year" class="form-select me-2" style="max-width:240px;">
+              <option value="all" <?= ($selectedSchoolYear === 'all' ? 'selected' : '') ?>>All School Years</option>
+              <?php foreach ($schoolYears as $sy): ?>
+                <option value="<?= htmlspecialchars($sy) ?>" <?= ($selectedSchoolYear === $sy ? 'selected' : '') ?>><?= htmlspecialchars($sy) ?></option>
+              <?php endforeach; ?>
+            </select>
+            <button type="submit" class="btn btn-primary">Apply</button>
+          </form>
+
+          <?php if (empty($verifiedApplicants)): ?>
+            <div class="alert alert-secondary">No verified applicants found for the selected school year.</div>
+          <?php else: ?>
+            <?php foreach ($verifiedApplicants as $sy => $byGrade): ?>
+              <div class="mb-3">
+                <h6 class="mb-2">School Year: <strong><?= htmlspecialchars($sy) ?></strong> — Total: <?= array_sum(array_map('count', $byGrade)) ?></h6>
+                <?php foreach ($byGrade as $grade => $list): ?>
+                  <div class="card mb-2">
+                    <div class="card-header bg-light">
+                      <strong>Year Level: <?= htmlspecialchars($grade) ?></strong> (<?= count($list) ?>)</div>
+                    <div class="card-body p-2">
+                      <div class="table-responsive">
+                        <table class="table table-sm table-striped mb-0">
+                          <thead>
+                            <tr>
+                              <th>ID</th>
+                              <th>Student Name</th>
+                              <th>Application Type</th>
+                              <th>Submitted</th>
+                              <th>Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <?php foreach ($list as $r): ?>
+                              <tr>
+                                <td><?= htmlspecialchars($r['id']) ?></td>
+                                <td><?= htmlspecialchars($r['first_name'] . ' ' . $r['last_name']) ?></td>
+                                <td><?= htmlspecialchars($r['application_type'] ?? 'N/A') ?></td>
+                                <td><?= htmlspecialchars(date('M j, Y', strtotime($r['created_at'] ?? ''))) ?></td>
+                                <td>
+                                  <button class="btn btn-sm btn-info view-details-btn" data-app-id="<?= htmlspecialchars($r['id']) ?>" data-bs-toggle="modal" data-bs-target="#detailsModal">View Details</button>
+                                  <?php if (empty($r['user_id'])): ?>
+                                    <!-- No linked user (parent/student not logged in) -->
+                                  <?php else: ?>
+                                    <a href="/MI2/student/enrollment_form.php?app_id=<?= htmlspecialchars($r['id']) ?>" class="btn btn-sm btn-primary">Enroll</a>
+                                  <?php endif; ?>
+                                </td>
+                              </tr>
+                            <?php endforeach; ?>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                <?php endforeach; ?>
+              </div>
+            <?php endforeach; ?>
+          <?php endif; ?>
+        </div>
+      </div>
 
       <?php if (!empty($applications)): ?>
         <div class="table-responsive">
@@ -363,11 +494,77 @@ document.addEventListener('DOMContentLoaded', function(){
         `;
         
         document.getElementById('detailsModalBody').innerHTML = detailsHtml;
+
+        // After rendering details, call duplicate detector
+        (async function(){
+          try {
+            const params = new URLSearchParams();
+            params.append('first', appData.first_name || '');
+            params.append('last', appData.last_name || '');
+            params.append('birthdate', appData.birthdate || '');
+            params.append('contact', appData.contact || '');
+            const res = await fetch('/MI2/PHP/detect_duplicate_applicant.php?' + params.toString());
+            const json = await res.json();
+            if (json.success && json.matches && json.matches.length) {
+              const dupHtml = `<div class="alert alert-warning mt-3"><strong>Possible duplicate applicants found:</strong><div class="mt-2">${json.matches.slice(0,10).map(m => `<div class="d-flex justify-content-between align-items-center py-1 border-bottom"><div><strong>#${m.id}</strong> ${m.first_name} ${m.last_name} — ${m.birthdate || 'No DOB'} <br><small class='text-muted'>${m.contact || 'No contact'} — ${m.application_type || ''} — ${m.created_at || ''}</small></div><div><a class="btn btn-sm btn-outline-primary" href="manage_applications.php?highlight=${m.id}">Open</a></div></div>`).join('')}</div></div>`;
+              document.getElementById('detailsModalBody').insertAdjacentHTML('beforeend', dupHtml);
+            }
+          } catch (e) {
+            console.log('Duplicate check failed', e);
+          }
+        })();
       } else {
         document.getElementById('detailsModalBody').innerHTML = '<div class="alert alert-danger">Application details not found.</div>';
       }
     });
   });
+
+  // Applicant search/typeahead in this page
+  const appSearchInput = document.getElementById('applicant-search');
+  const appResultsBox = document.getElementById('applicant-search-results');
+  if (appSearchInput) {
+    let t;
+    appSearchInput.addEventListener('input', function(){
+      const q = this.value.trim();
+      clearTimeout(t);
+      if (!q) { appResultsBox.style.display = 'none'; return; }
+      t = setTimeout(async ()=>{
+        try {
+          const res = await fetch('/MI2/PHP/search_applicants.php?q=' + encodeURIComponent(q));
+          const json = await res.json();
+          if (json.success && json.data.length) {
+            appResultsBox.innerHTML = json.data.map(r => `<button type="button" class="list-group-item list-group-item-action" data-app-id="${r.id}">${r.label} — ${r.application_type || ''} <small class='text-muted'>${r.created_at || ''}</small></button>`).join('');
+            appResultsBox.style.display = '';
+            appResultsBox.querySelectorAll('button').forEach(b => b.addEventListener('click', ()=>{
+              const aid = b.dataset.appId;
+              // Simulate click of view-details button for that app if present
+              const btn = document.querySelector(`.view-details-btn[data-app-id="${aid}"]`);
+              if (btn) btn.click();
+              // hide results
+              appResultsBox.style.display = 'none';
+            }));
+          } else { appResultsBox.style.display='none'; }
+        } catch (e) { appResultsBox.style.display='none'; }
+      }, 200);
+    });
+
+    // Load recent applicants into right column
+    try {
+      (async ()=>{
+        const res = await fetch('/MI2/PHP/recent_applicants.php?limit=10');
+        const json = await res.json();
+        if (json.success && json.data.length) {
+          const recentEl = document.getElementById('admission-recent-applicants');
+          recentEl.innerHTML = json.data.map(r => `<button type="button" class="btn btn-sm btn-outline-secondary recent-app-btn" data-id="${r.id}">${r.label}</button>`).join('');
+          recentEl.querySelectorAll('.recent-app-btn').forEach(b => b.addEventListener('click', ()=>{
+            const aid = b.dataset.id;
+            const btn = document.querySelector(`.view-details-btn[data-app-id="${aid}"]`);
+            if (btn) btn.click(); else window.location.href = 'manage_applications.php?highlight=' + aid;
+          }));
+        }
+      })();
+    } catch (e) {}
+  }
 });
 
 function printApplicationDetails() {

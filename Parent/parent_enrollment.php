@@ -316,6 +316,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       </div>
       
       <?= $message ?>
+      <div id="parent-duplicate-warning" style="display:none;" class="alert alert-warning">Possible duplicate applications detected. <div id="parent-duplicate-list" class="mt-2"></div></div>
 
       <?php if (!$success): ?>
         <?php if (!$enrollmentActive): ?>
@@ -721,3 +722,42 @@ document.addEventListener('DOMContentLoaded', function(){
   }
 });
 </script>
+
+  <script>
+  // Client-side duplicate detection for parent enrollment form
+  (function(){
+    const firstInput = document.querySelector('input[name="first_name"]');
+    const lastInput = document.querySelector('input[name="last_name"]');
+    const dobInput = document.querySelector('input[name="date_of_birth"]');
+    const contactInput = document.querySelector('input[name="mobile_number"]');
+    const warnBox = document.getElementById('parent-duplicate-warning');
+    const warnList = document.getElementById('parent-duplicate-list');
+
+    if (!firstInput || !lastInput || !dobInput) return;
+
+    let t;
+    async function checkDup() {
+      const first = (firstInput.value || '').trim();
+      const last = (lastInput.value || '').trim();
+      const birth = (dobInput.value || '').trim();
+      const contact = (contactInput && contactInput.value) ? (contactInput.value.trim()) : '';
+
+      if (!first && !last && !birth && !contact) { warnBox.style.display='none'; warnList.innerHTML=''; return; }
+
+      try {
+        const params = new URLSearchParams({ first, last, birthdate: birth, contact });
+        const res = await fetch('/MI2/PHP/detect_duplicate_applicant.php?' + params.toString());
+        const json = await res.json();
+        if (json.success && json.matches && json.matches.length) {
+          warnList.innerHTML = json.matches.slice(0,6).map(m => `<div class='py-1 border-bottom'><strong>#${m.id}</strong> ${m.first_name} ${m.last_name} — ${m.birthdate || 'No DOB'} — ${m.contact || 'No contact'} <br><small class='text-muted'>${m.application_type || ''} — ${m.created_at || ''}</small></div>`).join('');
+          warnBox.style.display = '';
+        } else { warnBox.style.display = 'none'; warnList.innerHTML=''; }
+      } catch (e) { warnBox.style.display = 'none'; warnList.innerHTML=''; }
+    }
+
+    [firstInput, lastInput, dobInput, contactInput].forEach(el => {
+      if (!el) return;
+      el.addEventListener('input', ()=>{ clearTimeout(t); t = setTimeout(checkDup, 250); });
+    });
+  })();
+  </script>
